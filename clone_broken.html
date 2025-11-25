@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Miro Clone Ultimate</title>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Kalam:wght@400;700&display=swap"
+        rel="stylesheet">
+
+    <!-- Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+
+    <!-- Libraries for Export -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <!-- Styles -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                fontFamily: { sans: ['Inter', 'sans-serif'], hand: ['Kalam', 'cursive'] },
+                extend: {
+                    colors: {
+                        glass: 'var(--glass-bg)', glassBorder: 'var(--glass-border)',
+                        textMain: 'var(--text-main)', textSec: 'var(--text-sec)',
+                        accent: 'var(--accent)', bgMain: 'var(--bg-main)',
+                        selection: 'rgba(59, 130, 246, 0.15)'
+                    },
+                    cursor: { grab: 'grab', grabbing: 'grabbing' },
+                    zIndex: { '100': '100', 'max': '9999' }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        :root {
+            transition: background-color 0.3s ease, color 0.3s ease;
+        }
+
+        [data-theme="light"] {
+            --bg-main: #f3f4f6;
+            --glass-bg: rgba(255, 255, 255, 0.9);
+            --glass-border: rgba(255, 255, 255, 0.6);
+            --text-main: #1f2937;
+            --text-sec: #6b7280;
+            --accent: #3b82f6;
+            --bg-gradient: linear-gradient(135deg, #e0f2fe 0%, #f3f4f6 100%);
+            --grid-color: rgba(0, 0, 0, 0.08);
+        }
+
+        [data-theme="dark"] {
+            --bg-main: #111827;
+            --glass-bg: rgba(31, 41, 55, 0.9);
+            --glass-border: rgba(55, 65, 81, 0.5);
+            --text-main: #f9fafb;
+            --text-sec: #9ca3af;
+            --accent: #60a5fa;
+            --bg-gradient: linear-gradient(135deg, #111827 0%, #1f2937 100%);
+            --grid-color: rgba(255, 255, 255, 0.08);
+        }
+
+        body {
+            background: var(--bg-gradient);
+            background-attachment: fixed;
+            color: var(--text-main);
+            min-height: 100vh;
+            overflow: hidden;
+        }
+
+        .glass-panel {
+            background: var(--glass-bg);
+            backdrop-filter: blur(12px);
+            border: 1px solid var(--glass-border);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.15);
+        }
+
+        .fade-in {
+            animation: fadeIn 0.3s ease-in-out;
+        }
+
+        @keyframes fadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(5px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        /* Canvas */
+        #canvas-container {
+            user-select: none;
+            overflow: hidden;
+            position: fixed;
+            inset: 0;
+            z-index: 0;
+            touch-action: none;
+            /* Critical for pointer events */
+        }
+
+        #world {
+            transform-origin: 0 0;
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 0;
+            height: 0;
+            will-change: transform;
+        }
+
+        .grid-bg {
+            background-image: radial-gradient(var(--grid-color) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+
+        /* Objects */
+        .canvas-obj {
+            position: absolute;
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+        }
+
+        .selected-ring {
+            outline: 2px solid var(--accent);
+            outline-offset: 4px;
+            z-index: 50;
+        }
+
+        .sticky-note {
+            font-family: 'Kalam', cursive;
+            box-shadow: 2px 4px 8px rgba(0, 0, 0, 0.15);
+            transition: transform 0.1s;
+        }
+
+        .sticky-note:hover {
+            transform: scale(1.02);
+        }
+
+        .editable-text {
+            width: 100%;
+            height: 100%;
+            outline: none;
+            white-space: pre-wrap;
+            overflow: hidden;
+            background: transparent;
+        }
+
+        /* Connector Specifics */
+        #svg-layer {
+            pointer-events: none;
+            overflow: visible;
+            z-index: 60;
+            position: absolute;
+            inset: 0;
+        }
+
+        .connector-path {
+            pointer-events: stroke;
+            cursor: pointer;
+            transition: stroke-width 0.1s;
+            stroke-linejoin: round;
+            stroke-linecap: round;
+        }
+
+        .connector-path:hover {
+            stroke: var(--accent);
+            stroke-width: 4px;
+        }
+
+        .connector-selected {
+            stroke: var(--accent) !important;
+            filter: drop-shadow(0 0 2px var(--accent));
+        }
+
+        /* Complex Objects */
+        .frame-obj {
+            border: 2px dashed #9ca3af;
+            pointer-events: none;
+        }
+
+        .frame-label {
+            position: absolute;
+            top: -25px;
+            left: 0;
+            font-size: 14px;
+            font-weight: bold;
+            color: #9ca3af;
+            pointer-events: auto;
+        }
+
+        .kanban-col {
+            background: rgba(0, 0, 0, 0.03);
+            border-radius: 8px;
+            padding: 8px;
+            min-height: 100px;
+            border: 1px solid var(--glass-border);
+        }
+
+        .table-cell {
+            border: 1px solid #ccc;
+            outline: none;
+            padding: 4px;
+            min-width: 50px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            font-size: 13px;
+            background: white;
+        }
+
+        .mindmap-node {
+            border-radius: 50px;
+            padding: 8px 16px;
+            border: 2px solid var(--accent);
+            background: var(--bg-main);
+            text-align: center;
+            font-weight: 600;
+        }
+
+        /* Collaboration */
+        .collab-cursor {
+            position: absolute;
+            pointer-events: none;
+            z-index: 100;
+            transition: all 0.1s linear;
+        }
+
+        .collab-label {
+            background: var(--accent);
+            color: white;
+            padding: 2px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            margin-left: 10px;
+        }
+
+        /* Helpers */
+        #selection-box {
+            border: 1px solid var(--accent);
+            background: var(--selection);
+            position: fixed;
+            display: none;
+            pointer-events: none;
+            z-index: 9999;
+        }
+
+        .vote-badge {
+            position: absolute;
+            top: -10px;
+            right: -10px;
+            background: #ef4444;
+            color: white;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            items-center;
+            justify-center;
+            font-weight: bold;
+            font-size: 12px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        .blur-content {
+            filter: blur(5px);
+            user-select: none;
+            pointer-events: none;
+        }
+
+        /* Toast */
+        #toast-container {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 10000;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: none;
+        }
+
+        .toast-msg {
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 14px;
+            animation: fadeInOut 2s ease forwards;
+        }
+
+        @keyframes fadeInOut {
+            0% {
+                opacity: 0;
+                transform: translateY(10px);
+            }
+
+            10% {
+                opacity: 1;
+                transform: translateY(0);
+            }
+
+            90% {
+                opacity: 1;
+            }
+
+            100% {
+                opacity: 0;
+            }
+        }
+    </style>
+</head>
+
+<body data-theme="light">
+
+    <div id="app"></div>
+    <div id="modal-container"
+        class="fixed inset-0 z-[200] flex items-center justify-center hidden bg-black bg-opacity-60 backdrop-blur-sm">
+    </div>
+    <div id="toast-container"></div>
+
+    <script>
+        // --- Utils ---
+        const generateId = () => Math.random().toString(36).substr(2, 9);
+        const timestamp = () => Date.now();
+        const getUserId = () => {
+            let id = localStorage.getItem('miro_user_id');
+            if (!id) { id = 'user_' + generateId(); localStorage.setItem('miro_user_id', id); }
+            return id;
+        };
+
+        // --- Store ---
+        const DB_KEY = 'miro_clone_v10_fixed';
+
+        const defaultData = {
+            settings: { theme: 'light' },
+            folders: [{ id: 'f1', name: 'Мои проекты', createdAt: timestamp() }],
+            boards: [{
+                id: 'b1', folderId: 'f1', name: 'Brainstorming', createdAt: timestamp(), theme: null,
+                elements: [], camera: { x: 0, y: 0, zoom: 1 }, versions: []
+            }]
+        };
+
+        // Make Store Global
+        window.Store = {
+            data: null,
+            init() {
+                const raw = localStorage.getItem(DB_KEY);
+                this.data = raw ? JSON.parse(raw) : JSON.parse(JSON.stringify(defaultData));
+                this.ensureTemplate();
+                ThemeManager.apply(this.data.settings.theme);
+            },
+            ensureTemplate() {
+                const folderName = 'Регламент';
+                const boardName = 'Регламент бизнес-тренера (основное)';
+
+                let folder = this.data.folders.find(f => f.name === folderName);
+                if (!folder) {
+                    folder = { id: generateId(), name: folderName, createdAt: timestamp() };
+                    this.data.folders.push(folder);
+                }
+
+                let board = this.data.boards.find(b => b.folderId === folder.id && b.name === boardName);
+                if (!board) {
+                    const elements = [];
+                    elements.push({ id: generateId(), type: 'frame', x: 0, y: 0, w: 850, h: 400, title: 'Обзор: 3 Блока', bg: 'rgba(243, 244, 246, 0.5)' });
+                    const s1 = generateId(); elements.push({ id: s1, type: 'sticky', x: 40, y: 80, w: 220, h: 220, bg: '#fef3c7', text: '1. Новички', rotation: -1 });
+                    const s2 = generateId(); elements.push({ id: s2, type: 'sticky', x: 300, y: 80, w: 220, h: 220, bg: '#dcfce7', text: '2. Действующие', rotation: 1 });
+                    const s3 = generateId(); elements.push({ id: s3, type: 'sticky', x: 560, y: 80, w: 220, h: 220, bg: '#dbeafe', text: '3. Методология', rotation: 0 });
+
+                    elements.push({ id: generateId(), type: 'connector', startId: s1, endId: s2 });
+                    elements.push({ id: generateId(), type: 'connector', startId: s2, endId: s3 });
+
+                    board = {
+                        id: generateId(), folderId: folder.id, name: boardName, createdAt: timestamp(),
+                        elements: elements, camera: { x: 50, y: 50, zoom: 0.5 }, versions: []
+                    };
+                    this.data.boards.push(board);
+                    this.save();
+                }
+            },
+            save() { localStorage.setItem(DB_KEY, JSON.stringify(this.data)); },
+            addFolder(n) { this.data.folders.push({ id: generateId(), name: n }); this.save(); },
+            getFolder(id) { return this.data.folders.find(f => f.id === id); },
+            updateFolder(id, n) { const f = this.getFolder(id); if (f) { f.name = n; this.save(); } },
+            deleteFolder(id) { this.data.folders = this.data.folders.filter(f => f.id !== id); this.data.boards = this.data.boards.filter(b => b.folderId !== id); this.save(); },
+            addBoard(fid, n) { const id = generateId(); this.data.boards.push({ id, folderId: fid, name: n, createdAt: timestamp(), elements: [], camera: { x: 0, y: 0, zoom: 1 }, versions: [] }); this.save(); return id; },
+            getBoard(id) { return this.data.boards.find(b => b.id === id); },
+            updateBoard(id, upd) { const b = this.getBoard(id); if (b) { Object.assign(b, upd); this.save(); } },
+            deleteBoard(id) { this.data.boards = this.data.boards.filter(b => b.id !== id); this.save(); },
+            getBoardsInFolder(fid) { return this.data.boards.filter(b => b.folderId === fid); },
+            saveVersion(boardId) { const b = this.getBoard(boardId); if (b) { b.versions.push({ id: generateId(), date: timestamp(), elements: JSON.parse(JSON.stringify(b.elements)) }); this.save(); alert('Версия сохранена!'); } },
+            restoreVersion(boardId, vId) { const b = this.getBoard(boardId); const v = b.versions.find(x => x.id === vId); if (v) { b.elements = JSON.parse(JSON.stringify(v.elements)); this.save(); return true; } return false; }
+        };
+
+        // Make ThemeManager Global
+        window.ThemeManager = {
+            apply(t) { document.body.setAttribute('data-theme', t); },
+            toggle() {
+                const current = document.body.getAttribute('data-theme');
+                const next = current === 'light' ? 'dark' : 'light';
+                Store.data.settings.theme = next;
+                Store.save();
+                this.apply(next);
+            }
+        };
+
+        // Make Collab Global
+        window.Collab = {
+            channel: new BroadcastChannel('miro_sync'),
+            cursors: {}, myColor: '#' + Math.floor(Math.random() * 16777215).toString(16),
+            init() {
+                this.channel.onmessage = (e) => {
+                    const { type, payload, userId } = e.data;
+                    if (userId === getUserId()) return;
+                    if (type === 'cursor') this.renderCursor(userId, payload);
+                    else if (type === 'reaction') this.showReaction(payload.emoji, payload.x, payload.y);
+                    else if (type === 'chat') Canvas.addChatMessage(payload.name, payload.text, false);
+                };
+            },
+            broadcastCursor(x, y) { this.channel.postMessage({ type: 'cursor', userId: getUserId(), payload: { x, y, name: 'User ' + getUserId().substr(5, 4), color: this.myColor } }); },
+            sendReaction(emoji) { const cx = window.innerWidth / 2, cy = window.innerHeight / 2; this.channel.postMessage({ type: 'reaction', userId: getUserId(), payload: { emoji, x: cx, y: cy } }); this.showReaction(emoji, cx, cy); },
+            sendChat(text) { const name = 'Me'; this.channel.postMessage({ type: 'chat', userId: getUserId(), payload: { name: 'User ' + getUserId().substr(5, 4), text } }); Canvas.addChatMessage(name, text, true); },
+            renderCursor(id, data) {
+                let el = document.getElementById(`cursor-${id}`);
+                if (!el) { el = document.createElement('div'); el.id = `cursor-${id}`; el.className = 'collab-cursor'; el.innerHTML = `<i class="fa-solid fa-location-arrow fa-rotate-270" style="color:${data.color}"></i><span class="collab-label" style="background:${data.color}">${data.name}</span>`; document.getElementById('canvas-container').appendChild(el); }
+                el.style.left = data.x + 'px'; el.style.top = data.y + 'px';
+            },
+            showReaction(emoji, x, y) {
+                const el = document.createElement('div'); el.innerText = emoji; el.style.cssText = `position:fixed; left:${x}px; top:${y}px; font-size:3rem; pointer-events:none; z-index:9999; animation: floatUp 1.5s ease-out forwards;`;
+                document.body.appendChild(el); setTimeout(() => el.remove(), 1500);
+            }
+        };
+
+        // --- Canvas Engine (Global) ---
+        window.Canvas = {
+            state: {
+                boardId: null, elements: [], camera: { x: 0, y: 0, zoom: 1 },
+                selection: [], tool: 'select', isDragging: false, isPanning: false, snapToGrid: true,
+                history: [], historyIndex: -1,
+                timer: null, votingActive: false, votes: {}, votesPerUser: 3, myVotes: 0, privateMode: false,
+                presentationMode: false, currentFrameIndex: 0, smartDrawing: false,
+                connectorDrag: null,
+                pointers: new Map(),
+                gesture: null
+            },
+
+            init(boardId, container) {
+                const board = Store.getBoard(boardId);
+                this.state.boardId = boardId;
+                this.state.elements = JSON.parse(JSON.stringify(board.elements || []));
+                this.state.camera = JSON.parse(JSON.stringify(board.camera || { x: 0, y: 0, zoom: 1 }));
+                this.state.history = []; this.saveStateToHistory();
+                Collab.init();
+                this.renderUI(container, board);
+                this.renderCanvas();
+                this.attachListeners();
+                document.body.ondragover = (e) => e.preventDefault();
+                document.body.ondrop = (e) => this.handleDrop(e);
+            },
+
+            renderUI(container, board) {
+                const folder = Store.getFolder(board.folderId);
+                container.innerHTML = `
+                <div id="top-ui" class="fixed top-0 left-0 right-0 h-14 glass-panel border-b border-glassBorder flex justify-between items-center px-4 z-40 transition-transform">
+                    <div class="flex items-center gap-3">
+                        <button onclick="Router.navigate('#/folder/${folder.id}')" class="p-2 hover:bg-black/5 rounded"><i class="fa-solid fa-chevron-left"></i></button>
+                        <div><h1 class="font-bold text-sm">${board.name}</h1></div>
+                    </div>
+                    <div class="flex items-center gap-2">
+                         <div id="timer-display" class="hidden font-mono bg-black/10 px-2 py-1 rounded">00:00</div>
+                         <button onclick="Canvas.toggleTimer()" class="p-2 hover:bg-accent/10 rounded" title="Таймер"><i class="fa-solid fa-stopwatch"></i></button>
+                         <button onclick="Canvas.toggleVoting()" class="p-2 hover:bg-accent/10 rounded" title="Голосование"><i class="fa-solid fa-check-to-slot"></i></button>
+                         <button onclick="Canvas.togglePrivateMode()" id="btn-private" class="p-2 hover:bg-accent/10 rounded" title="Приватный режим"><i class="fa-solid fa-eye-slash"></i></button>
+                         <div class="h-6 w-px bg-gray-300 mx-1"></div>
+                         <button onclick="Canvas.startPresentation()" class="p-2 hover:bg-accent/10 rounded text-accent" title="Презентация"><i class="fa-solid fa-play"></i></button>
+                         <div class="h-6 w-px bg-gray-300 mx-1"></div>
+                         <button onclick="Collab.sendReaction('👍')" class="p-2 hover:bg-accent/10 rounded">👍</button>
+                         <button onclick="Collab.sendReaction('❤️')" class="p-2 hover:bg-accent/10 rounded">❤️</button>
+                         <button onclick="Canvas.toggleChat()" class="p-2 hover:bg-accent/10 rounded relative"><i class="fa-regular fa-comments"></i></button>
+                         <div class="h-6 w-px bg-gray-300 mx-1"></div>
+                         <button onclick="Canvas.exportBoard('png')" class="text-xs bg-black/5 px-2 py-1 rounded">PNG</button>
+                         <button onclick="Canvas.exportBoard('pdf')" class="text-xs bg-black/5 px-2 py-1 rounded">PDF</button>
+                         <button onclick="Canvas.showVersions()" class="p-2 hover:bg-accent/10 rounded"><i class="fa-solid fa-code-branch"></i></button>
+                    </div>
+                </div>
+                <div id="toolbar-ui" class="fixed left-4 top-20 flex flex-col gap-1 glass-panel p-1.5 rounded-lg z-40 shadow-xl transition-transform" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
+                    ${this.btn('select', 'fa-arrow-pointer', 'Выбор (V)')}
+                    ${this.btn('pan', 'fa-hand', 'Панорама (Space)')}
+                    <hr class="border-glassBorder my-1">
+                    ${this.btn('connector', 'fa-arrow-right', 'Стрелка / Связь')}
+                    ${this.btn('sticky', 'fa-note-sticky', 'Стикер', '#fbbf24')}
+                    ${this.btn('text', 'fa-font', 'Текст')}
+                    ${this.btn('shape-rect', 'fa-square', 'Фигура')}
+                    ${this.btn('pen', 'fa-pen', 'Перо')}
+                    ${this.btn('highlighter', 'fa-highlighter', 'Маркер')}
+                    <hr class="border-glassBorder my-1">
+                    ${this.btn('frame', 'fa-crop-simple', 'Фрейм')}
+                    ${this.btn('mindmap', 'fa-sitemap', 'Mind Map')}
+                    ${this.btn('kanban', 'fa-columns', 'Канбан')}
+                    ${this.btn('table', 'fa-table', 'Таблица')}
+                    ${this.btn('upload', 'fa-image', 'Картинка')}
+                </div>
+                <div id="inspector" class="fixed right-4 top-20 w-60 glass-panel p-4 rounded-xl z-40 hidden fade-in" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()"></div>
+                <div id="chat-panel" class="fixed right-4 bottom-20 w-72 h-80 glass-panel rounded-xl z-50 hidden flex flex-col shadow-2xl" onmousedown="event.stopPropagation()" onpointerdown="event.stopPropagation()">
+                    <div class="p-3 border-b border-glassBorder font-bold flex justify-between"><span>Чат</span><button onclick="Canvas.toggleChat()"><i class="fa-solid fa-xmark"></i></button></div>
+                    <div id="chat-messages" class="flex-1 overflow-y-auto p-3 text-sm space-y-2"></div>
+                    <div class="p-2 border-t border-glassBorder"><input type="text" id="chat-input" class="w-full bg-white/50 rounded p-2 text-sm" placeholder="Type..." onkeydown="if(event.key==='Enter')Canvas.sendChat()"></div>
+                </div>
+                <div id="pres-controls" class="fixed bottom-8 left-1/2 transform -translate-x-1/2 glass-panel p-2 rounded-full z-50 hidden flex gap-4">
+                    <button onclick="Canvas.prevSlide()"><i class="fa-solid fa-chevron-left"></i></button>
+                    <span id="slide-num" class="font-bold w-12 text-center">1 / 1</span>
+                    <button onclick="Canvas.nextSlide()"><i class="fa-solid fa-chevron-right"></i></button>
+                    <button onclick="Canvas.stopPresentation()" class="text-red-500"><i class="fa-solid fa-xmark"></i> Exit</button>
+                </div>
+                
+                <div class="fixed bottom-4 right-4 text-xs text-textSec bg-white/80 p-2 rounded pointer-events-none z-40">
+                    <div><span class="font-bold">Ctrl + Колесо:</span> Масштаб</div>
+                    <div><span class="font-bold">Два пальца:</span> Перемещение / Zoom</div>
+                    <div><span class="font-bold">Shift + Колесо:</span> Гориз. скролл</div>
+                </div>
+
+                <div id="canvas-container" class="bg-[var(--bg-main)]">
+                    <div id="selection-box"></div>
+                    <div id="world" class="grid-bg">
+                        <svg id="svg-layer" class="absolute inset-0 w-full h-full pointer-events-none overflow-visible"></svg>
+                    </div>
+                </div>
+                `;
+                this.refs = { container: document.getElementById('canvas-container'), world: document.getElementById('world'), svg: document.getElementById('svg-layer'), inspector: document.getElementById('inspector'), chatMsgs: document.getElementById('chat-messages') };
+            },
+
+            btn(t, i, title, c) { return `<button id="tool-${t}" onclick="event.stopPropagation(); Canvas.setTool('${t}')" class="p-2 rounded hover:bg-accent/10 text-textSec transition" title="${title}" ${c ? `style="color:${c}"` : ''}><i class="fa-solid ${i}"></i></button>`; },
+
+            renderCanvas() {
+                const { x, y, zoom } = this.state.camera;
+                const world = this.refs.world;
+                world.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`;
+                world.style.backgroundPosition = `${x}px ${y}px`;
+                world.style.backgroundSize = `${24 * zoom}px ${24 * zoom}px`;
+
+                Array.from(world.children).forEach(c => { if (c.id !== 'svg-layer') c.remove() });
+                let svgHTML = `
+                    <defs>
+                        <marker id="arrow-end" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="var(--text-sec)" /></marker>
+                        <marker id="arrow-end-selected" markerWidth="10" markerHeight="10" refX="9" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L0,6 L9,3 z" fill="var(--accent)" /></marker>
+                        <marker id="arrow-start" markerWidth="10" markerHeight="10" refX="0" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M9,0 L9,6 L0,3 z" fill="var(--text-sec)" /></marker>
+                        <marker id="arrow-start-selected" markerWidth="10" markerHeight="10" refX="0" refY="3" orient="auto" markerUnits="strokeWidth"><path d="M9,0 L9,6 L0,3 z" fill="var(--accent)" /></marker>
+                    </defs>
+                `;
+
+                this.state.elements.forEach(el => {
+                    const isSelected = this.state.selection.includes(el.id);
+                    if (el.type === 'connector') {
+                        let start = { x: el.startX || 0, y: el.startY || 0, w: 0, h: 0 }; let end = { x: el.endX || 0, y: el.endY || 0, w: 0, h: 0 };
+                        let startEl, endEl;
+                        if (el.startId) { startEl = this.state.elements.find(e => e.id === el.startId); if (startEl) start = { x: startEl.x, y: startEl.y, w: startEl.w, h: startEl.h, type: startEl.type }; }
+                        if (el.endId) { endEl = this.state.elements.find(e => e.id === el.endId); if (endEl) end = { x: endEl.x, y: endEl.y, w: endEl.w, h: endEl.h, type: endEl.type }; }
+                        const layout = this.calculateConnectorPath(start, end, startEl, endEl);
+                        const color = isSelected ? 'var(--accent)' : (el.color || 'var(--text-sec)');
+                        const markerEnd = isSelected ? 'url(#arrow-end-selected)' : 'url(#arrow-end)';
+                        const markerStart = (layout.isDouble && isSelected) ? 'url(#arrow-start-selected)' : (layout.isDouble ? 'url(#arrow-start)' : '');
+                        svgHTML += `<path d="${layout.d}" stroke="${color}" stroke-width="${isSelected ? 3 : 2}" fill="none" marker-end="${markerEnd}" marker-start="${markerStart}" class="connector-path" style="stroke-linejoin: round; stroke-linecap: round;" onpointerdown="event.stopPropagation(); Canvas.selectConnector('${el.id}', event)" />`;
+                        svgHTML += `<path d="${layout.d}" stroke="transparent" stroke-width="15" fill="none" style="pointer-events:stroke; cursor:pointer" onpointerdown="event.stopPropagation(); Canvas.selectConnector('${el.id}', event)" />`;
+                        return;
+                    }
+                    if (el.type === 'pen' || el.type === 'highlighter') {
+                        const opacity = el.type === 'highlighter' ? 0.3 : 1; const width = el.type === 'highlighter' ? 12 : 3; const color = isSelected ? 'var(--accent)' : (el.color || '#000');
+                        svgHTML += `<path d="${el.path}" stroke="${color}" stroke-opacity="${opacity}" stroke-width="${width}" fill="none" stroke-linecap="round" stroke-linejoin="round" />`; return;
+                    }
+                    const div = document.createElement('div'); div.className = `canvas-obj ${isSelected ? 'selected-ring' : ''}`;
+                    div.style.left = `${el.x}px`; div.style.top = `${el.y}px`; div.style.width = `${el.w}px`; div.style.height = `${el.h}px`;
+                    div.style.transform = `rotate(${el.rotation || 0}deg)`; div.dataset.id = el.id;
+                    if (this.state.votingActive) { div.onclick = (e) => { e.stopPropagation(); this.voteFor(el.id); }; const votes = this.state.votes[el.id] || 0; if (votes > 0) div.innerHTML += `<div class="vote-badge">${votes}</div>`; }
+
+                    let content = '';
+                    if (el.type === 'sticky') { div.className += ' sticky-note bg-yellow-200'; div.style.backgroundColor = el.bg; const isBlurred = this.state.privateMode && el.private && el.author !== getUserId(); content = `<div class="p-4 editable-text" contenteditable="true">${el.text}</div>`; }
+                    else if (el.type === 'shape-rect') { div.style.backgroundColor = el.bg || '#e5e7eb'; div.style.borderRadius = '8px'; div.style.border = '1px solid #d1d5db'; content = `<div class="flex items-center justify-center h-full editable-text text-sm p-2 text-center" contenteditable="true">${el.text || ''}</div>`; }
+                    else if (el.type === 'text') { div.style.fontSize = (el.fs || 16) + 'px'; div.style.color = el.color || '#1f2937'; content = `<div class="editable-text" contenteditable="true">${el.text}</div>`; }
+                    else if (el.type === 'frame') { div.className += ' frame-obj'; div.style.backgroundColor = el.bg || 'rgba(255,255,255,0.5)'; content = `<div class="frame-label">${el.title || 'Frame'}</div>`; }
+                    else if (el.type === 'image') { content = `<img src="${el.src}" class="w-full h-full object-cover pointer-events-none">`; }
+                    else if (el.type === 'mindmap') { div.className += ' mindmap-node'; content = `<div class="editable-text flex items-center justify-center" contenteditable="true">${el.text}</div>`; if (el.parentId) { const p = this.state.elements.find(x => x.id === el.parentId); if (p) { const sx = p.x + p.w / 2, sy = p.y + p.h / 2, ex = el.x + el.w / 2, ey = el.y + el.h / 2; svgHTML += `<path d="M${sx},${sy} C${sx + 50},${sy} ${ex - 50},${ey} ${ex},${ey}" stroke="#ccc" fill="none" stroke-width="2"/>`; } } }
+                    else if (el.type === 'kanban') { div.style.background = '#fff'; div.style.padding = '10px'; div.style.borderRadius = '8px'; div.style.border = '1px solid #ccc'; const cols = el.columns || ['To Do', 'In Progress', 'Done']; content = `<div class="flex gap-2 h-full w-full pointer-events-none">${cols.map(c => `<div class="flex-1 kanban-col"><div class="font-bold mb-2 border-b">${c}</div></div>`).join('')}</div>`; }
+                    else if (el.type === 'table') { div.style.background = '#fff'; const cols = el.headers ? el.headers.length : 3; const dataLen = el.data ? el.data.length : 0; const rowCount = Math.max(Math.ceil(dataLen / cols), 4); let grid = `<div style="display:grid; grid-template-columns:repeat(${cols}, 1fr); width:100%; height:100%;">`; if (el.headers) el.headers.forEach(h => grid += `<div class="table-cell font-bold bg-gray-100">${h}</div>`); for (let i = 0; i < rowCount * cols; i++) { const text = (el.data && el.data[i]) ? el.data[i] : ''; grid += `<div class="table-cell" contenteditable="true">${text}</div>`; } grid += `</div>`; content = grid; }
+                    div.innerHTML += content; const inp = div.querySelector('[contenteditable]'); if (inp) { inp.onfocus = () => this.state.isEditing = true; inp.onblur = (e) => { this.state.isEditing = false; el.text = e.target.innerText; this.saveStateToHistory(); }; inp.onkeydown = (e) => this.handleInputKey(e, el); }
+                    world.appendChild(div);
+                });
+                if (this.state.connectorDrag) { const cd = this.state.connectorDrag; const layout = this.calculateConnectorPath(cd.start, cd.end, null, null); svgHTML += `<path d="${layout.d}" stroke="var(--accent)" stroke-width="2" stroke-dasharray="5,5" fill="none" marker-end="url(#arrow-end)" />`; }
+                this.refs.svg.innerHTML = svgHTML; this.updateInspector();
+            },
+
+            calculateConnectorPath(start, end, startEl, endEl) {
+                const c1 = { x: start.x + (start.w || 0) / 2, y: start.y + (start.h || 0) / 2 }; const c2 = { x: end.x + (end.w || 0) / 2, y: end.y + (end.h || 0) / 2 };
+                const p1 = (start.w > 0) ? this.getEdgePoint(c1, c2, start) : c1; const p2 = (end.w > 0) ? this.getEdgePoint(c2, c1, end) : c2;
+                const dx = p2.x - p1.x; const dy = p2.y - p1.y; const dist = Math.sqrt(dx * dx + dy * dy);
+                let type = 'curve'; let isDouble = false;
+                if (startEl && endEl && startEl.type === endEl.type && dist < 180) { isDouble = true; type = 'straight'; } else if (Math.abs(dx) < 40 || Math.abs(dy) < 40) { type = 'straight'; } else if (dist < 220) { type = 'elbow'; } else { type = 'curve'; }
+                let d = '';
+                if (type === 'straight') { d = `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`; }
+                else if (type === 'elbow') { if (Math.abs(dx) > Math.abs(dy)) { const midX = p1.x + dx / 2; d = `M ${p1.x} ${p1.y} L ${midX} ${p1.y} L ${midX} ${p2.y} L ${p2.x} ${p2.y}`; } else { const midY = p1.y + dy / 2; d = `M ${p1.x} ${p1.y} L ${p1.x} ${midY} L ${p2.x} ${midY} L ${p2.x} ${p2.y}`; } }
+                else { const cp1 = { x: p1.x + dx * 0.5, y: p1.y }; const cp2 = { x: p2.x - dx * 0.5, y: p2.y }; if (Math.abs(dx) < 40) { cp1.x = p1.x; cp1.y = p1.y + dy * 0.5; cp2.x = p2.x; cp2.y = p2.y - dy * 0.5; } d = `M ${p1.x} ${p1.y} C ${cp1.x} ${cp1.y} ${cp2.x} ${cp2.y} ${p2.x} ${p2.y}`; }
+                return { d, type, isDouble };
+            },
+            getEdgePoint(center, target, box) {
+                if (!box.w || !box.h) return center; const dx = target.x - center.x; const dy = target.y - center.y; if (dx === 0 && dy === 0) return center;
+                const angle = Math.atan2(dy, dx); const w = box.w / 2 + 5; const h = box.h / 2 + 5;
+                let dEdge = (dx > 0 ? w : -w) / Math.cos(angle); let dTop = (dy > 0 ? h : -h) / Math.sin(angle); let d = Math.min(Math.abs(dEdge), Math.abs(dTop));
+                return { x: center.x + Math.cos(angle) * d, y: center.y + Math.sin(angle) * d };
+            },
+            selectConnector(id, e) { if (e.shiftKey) { if (this.state.selection.includes(id)) this.state.selection = this.state.selection.filter(x => x !== id); else this.state.selection.push(id); } else { this.state.selection = [id]; } this.renderCanvas(); e.stopPropagation(); },
+            if(e.key === 'v') this.setTool('select'); if(e.key === 'p') this.setTool('pen');
+            if(e.ctrlKey && e.key === 'z') { e.preventDefault(); this.undo(); }
+        if (e.ctrlKey && e.key === 'y') { e.preventDefault(); this.redo(); }
+        if (e.key === 'Delete' || e.key === 'Backspace') { if (this.state.selection.length === 0) this.showToast('Выберите объект для удаления'); else this.deleteSelected(); }
+                };
+        window.onkeyup = e => { if (e.code === 'Space') { this.isSpaceDown = false; c.style.cursor = this.state.tool === 'pan' ? 'grab' : 'default'; } };
+
+        c.onpointerdown = e => {
+            this.state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+            if (this.state.pointers.size === 2) {
+                const pts = Array.from(this.state.pointers.values());
+                const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+                const center = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+                this.state.gesture = { startDist: dist, startCenter: center, lastDist: dist, lastCenter: center };
+                return;
+            }
+
+            if (this.state.pointers.size === 1) {
+                if (this.state.presentationMode) return;
+                if (this.state.tool === 'pan' || this.isSpaceDown || e.button === 1) { this.state.isPanning = true; c.style.cursor = 'grabbing'; this.startX = e.clientX; this.startY = e.clientY; return; }
+
+                const pos = this.screenToWorld(e.clientX, e.clientY);
+                const target = e.target.closest('.canvas-obj');
+                const targetId = target ? target.dataset.id : null;
+
+                if (this.state.tool === 'connector') {
+                    let startProps = { x: pos.x, y: pos.y, w: 0, h: 0 };
+                    if (targetId) { const el = this.state.elements.find(x => x.id === targetId); if (el) startProps = { x: el.x, y: el.y, w: el.w, h: el.h }; }
+                    this.state.connectorDrag = { startId: targetId, startX: pos.x, startY: pos.y, start: startProps, end: { x: pos.x, y: pos.y, w: 0, h: 0 } };
+                    return;
+                }
+                if (['pen', 'highlighter'].includes(this.state.tool)) { this.state.isDrawing = true; this.currentPath = `M${pos.x},${pos.y}`; this.tempId = generateId(); this.state.elements.push({ id: this.tempId, type: this.state.tool, path: this.currentPath, color: '#000' }); return; }
+                if (this.state.tool === 'select') { if (targetId) { if (e.shiftKey) this.state.selection.includes(targetId) ? this.state.selection = this.state.selection.filter(x => x !== targetId) : this.state.selection.push(targetId); else if (!this.state.selection.includes(targetId)) this.state.selection = [targetId]; this.state.isDragging = true; this.startX = pos.x; this.startY = pos.y; } else { this.state.selection = []; this.renderCanvas(); } }
+                else { this.createElement(pos.x, pos.y); }
+            }
+        };
+
+        c.onpointermove = e => {
+            Collab.broadcastCursor(e.clientX, e.clientY);
+            if (!this.state.pointers.has(e.pointerId)) return;
+            this.state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+            if (this.state.pointers.size === 2 && this.state.gesture) {
+                const pts = Array.from(this.state.pointers.values());
+                const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+                const center = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+
+                const dx = center.x - this.state.gesture.lastCenter.x;
+                const dy = center.y - this.state.gesture.lastCenter.y;
+                this.state.camera.x += dx; this.state.camera.y += dy;
+
+                const scale = dist / this.state.gesture.lastDist;
+                this.zoomScale(scale, center.x, center.y);
+
+                this.state.gesture.lastDist = dist;
+                this.state.gesture.lastCenter = center;
+                return;
+            }
+
+            if (this.state.isPanning) { this.state.camera.x += e.clientX - this.startX; this.state.camera.y += e.clientY - this.startY; this.startX = e.clientX; this.startY = e.clientY; this.renderCanvas(); this.persistCamera(); return; }
+            const pos = this.screenToWorld(e.clientX, e.clientY);
+            if (this.state.connectorDrag) { const target = e.target.closest('.canvas-obj'); if (target) { const el = this.state.elements.find(x => x.id === target.dataset.id); if (el) this.state.connectorDrag.end = { x: el.x, y: el.y, w: el.w, h: el.h }; } else { this.state.connectorDrag.end = { x: pos.x, y: pos.y, w: 0, h: 0 }; } this.renderCanvas(); return; }
+            if (this.state.isDragging) { const dx = pos.x - this.startX; const dy = pos.y - this.startY; this.state.elements.forEach(el => { if (this.state.selection.includes(el.id)) { el.x += dx; el.y += dy; } }); this.startX = pos.x; this.startY = pos.y; this.renderCanvas(); }
+            if (this.state.isDrawing) { this.currentPath += ` L${pos.x},${pos.y}`; const el = this.state.elements.find(x => x.id === this.tempId); if (el) el.path = this.currentPath; this.renderCanvas(); }
+        };
+
+        c.onpointerup = c.onpointercancel = e => {
+            this.state.pointers.delete(e.pointerId);
+            if (this.state.pointers.size < 2) this.state.gesture = null;
+
+            this.state.isPanning = false; this.state.isDragging = false;
+            if (this.state.connectorDrag) {
+                const cd = this.state.connectorDrag; const target = e.target.closest('.canvas-obj'); const targetId = target ? target.dataset.id : null;
+                const newConn = { id: generateId(), type: 'connector', startId: cd.startId || null, startX: cd.startId ? null : cd.startX, startY: cd.startId ? null : cd.startY, endId: targetId || null };
+                if (!targetId) { const pos = this.screenToWorld(e.clientX, e.clientY); newConn.endX = pos.x; newConn.endY = pos.y; }
+                if (!(newConn.startId && newConn.endId && newConn.startId === newConn.endId)) { this.state.elements.push(newConn); this.saveStateToHistory(); }
+                this.state.connectorDrag = null; this.renderCanvas();
+            }
+            if (this.state.isDrawing) { this.state.isDrawing = false; this.saveStateToHistory(); }
+        };
+            },
+
+        zoomScale(factor, cx, cy) {
+            const { zoom, x, y } = this.state.camera;
+            const newZoom = Math.min(Math.max(0.2, zoom * factor), 3.2);
+            const wx = (cx - x) / zoom;
+            const wy = (cy - y) / zoom;
+            this.state.camera.zoom = newZoom;
+            this.state.camera.x = cx - wx * newZoom;
+            this.state.camera.y = cy - wy * newZoom;
+            this.renderCanvas();
+            this.persistCamera();
+        },
+
+        persistCamera() {
+            const b = Store.getBoard(this.state.boardId);
+            if (b) { b.camera = this.state.camera; Store.save(); }
+        },
+
+        handleDrop(e) {
+            e.preventDefault(); const pos = this.screenToWorld(e.clientX, e.clientY);
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                const reader = new FileReader(); reader.onload = (evt) => {
+                    const img = new Image(); img.src = evt.target.result;
+                    img.onload = () => {
+                        let w = img.width, h = img.height; if (w > 500) { const r = 500 / w; w = 500; h *= r; }
+                        this.state.elements.push({ id: generateId(), type: 'image', x: pos.x - w / 2, y: pos.y - h / 2, w, h, src: evt.target.result });
+                        this.saveStateToHistory(); this.renderCanvas();
+                    };
+                }; reader.readAsDataURL(e.dataTransfer.files[0]);
+            }
+        },
+        startPresentation() {
+            const frames = this.state.elements.filter(e => e.type === 'frame').sort((a, b) => a.x - b.x);
+            if (frames.length === 0) { alert('No frames found for presentation'); return; }
+            this.state.presentationMode = true; this.state.framesList = frames; this.state.currentFrameIndex = 0;
+            document.getElementById('top-ui').classList.add('-translate-y-full'); document.getElementById('toolbar-ui').classList.add('-translate-x-full'); document.getElementById('pres-controls').classList.remove('hidden');
+            this.focusElement(frames[0]);
+        },
+        stopPresentation() { this.state.presentationMode = false; document.getElementById('top-ui').classList.remove('-translate-y-full'); document.getElementById('toolbar-ui').classList.remove('-translate-x-full'); document.getElementById('pres-controls').classList.add('hidden'); },
+        nextSlide() { if (this.state.currentFrameIndex < this.state.framesList.length - 1) { this.state.currentFrameIndex++; this.updateSlide(); } },
+        prevSlide() { if (this.state.currentFrameIndex > 0) { this.state.currentFrameIndex--; this.updateSlide(); } },
+        updateSlide() { document.getElementById('slide-num').innerText = `${this.state.currentFrameIndex + 1} / ${this.state.framesList.length}`; this.focusElement(this.state.framesList[this.state.currentFrameIndex]); },
+        toggleTimer() {
+            if (this.state.timer) { clearInterval(this.state.timer); this.state.timer = null; document.getElementById('timer-display').classList.add('hidden'); }
+            else { let sec = 60 * 5; document.getElementById('timer-display').classList.remove('hidden'); this.state.timer = setInterval(() => { sec--; const m = Math.floor(sec / 60), s = sec % 60; document.getElementById('timer-display').innerText = `${m}:${s < 10 ? '0' : ''}${s}`; if (sec <= 0) { clearInterval(this.state.timer); alert('Time is up!'); } }, 1000); }
+        },
+        toggleVoting() { this.state.votingActive = !this.state.votingActive; this.state.votes = {}; this.state.myVotes = 0; alert(this.state.votingActive ? 'Voting Started! Click objects to vote.' : 'Voting Ended'); this.renderCanvas(); },
+        voteFor(id) { if (this.state.myVotes >= this.state.votesPerUser) return; this.state.votes[id] = (this.state.votes[id] || 0) + 1; this.state.myVotes++; this.renderCanvas(); },
+        togglePrivateMode() { this.state.privateMode = !this.state.privateMode; document.getElementById('btn-private').style.color = this.state.privateMode ? 'red' : 'inherit'; this.renderCanvas(); },
+        toggleChat() { document.getElementById('chat-panel').classList.toggle('hidden'); },
+        sendChat() { const input = document.getElementById('chat-input'); const text = input.value.trim(); if (text) { Collab.sendChat(text); input.value = ''; } },
+        addChatMessage(name, text, isMe) { const div = document.createElement('div'); div.className = `p-2 rounded ${isMe ? 'bg-accent/20 self-end' : 'bg-gray-100'} text-xs`; div.innerHTML = `<b>${name}:</b> ${text}`; this.refs.chatMsgs.appendChild(div); this.refs.chatMsgs.scrollTop = this.refs.chatMsgs.scrollHeight; },
+        exportBoard(format) {
+            const oldCam = { ...this.state.camera }; this.state.camera = { x: 0, y: 0, zoom: 1 }; this.renderCanvas();
+            setTimeout(() => {
+                if (format === 'png') { html2canvas(document.getElementById('world')).then(canvas => { const link = document.createElement('a'); link.download = 'board.png'; link.href = canvas.toDataURL(); link.click(); }); }
+                else if (format === 'pdf') { const { jsPDF } = window.jspdf; const doc = new jsPDF(); html2canvas(document.getElementById('world')).then(canvas => { const img = canvas.toDataURL('image/png'); doc.addImage(img, 'PNG', 10, 10, 190, 0); doc.save('board.pdf'); }); }
+                this.state.camera = oldCam; this.renderCanvas();
+            }, 100);
+        },
+        showVersions() { Store.saveVersion(this.state.boardId); },
+
+        showToast(msg) {
+            const toast = document.createElement('div'); toast.className = 'toast-msg'; toast.innerText = msg;
+            document.getElementById('toast-container').appendChild(toast);
+            setTimeout(() => toast.remove(), 2100);
+        },
+
+        saveStateToHistory() {
+            if (this.state.historyIndex < this.state.history.length - 1) this.state.history = this.state.history.slice(0, this.state.historyIndex + 1);
+            this.state.history.push(JSON.parse(JSON.stringify(this.state.elements))); this.state.historyIndex++;
+            if (this.state.history.length > 20) { this.state.history.shift(); this.state.historyIndex--; }
+            Store.updateBoard(this.state.boardId, { elements: this.state.elements, camera: this.state.camera });
+        },
+        undo() { if (this.state.historyIndex > 0) { this.state.historyIndex--; this.state.elements = JSON.parse(JSON.stringify(this.state.history[this.state.historyIndex])); this.renderCanvas(); } },
+        redo() { if (this.state.historyIndex < this.state.history.length - 1) { this.state.historyIndex++; this.state.elements = JSON.parse(JSON.stringify(this.state.history[this.state.historyIndex])); this.renderCanvas(); } },
+        deleteSelected() {
+            this.state.elements = this.state.elements.filter(e => !this.state.selection.includes(e.id));
+            this.state.selection = []; this.saveStateToHistory(); this.renderCanvas();
+            this.showToast('Удалено');
+        },
+
+        updateInspector() {
+            const sel = this.state.selection; const insp = this.refs.inspector;
+            if (sel.length === 0) { insp.classList.add('hidden'); return; } insp.classList.remove('hidden');
+            const el = this.state.elements.find(e => e.id === sel[0]); if (!el) return;
+
+            const isText = el.type === 'text' || el.type === 'pen';
+            const prop = isText ? 'color' : 'bg';
+            const colors = ['#fef3c7', '#bfdbfe', '#dcfce7', '#fbcfe8', '#e5e7eb', 'transparent', '#000000', '#ef4444', '#3b82f6', '#10b981'];
+
+            const typeNames = {
+                'sticky': 'Стикер', 'text': 'Текст', 'shape-rect': 'Фигура', 'frame': 'Фрейм',
+                'mindmap': 'Mind Map', 'kanban': 'Канбан', 'table': 'Таблица', 'image': 'Изображение',
+                'connector': 'Связь', 'pen': 'Перо', 'highlighter': 'Маркер'
+            };
+            const displayType = typeNames[el.type] || el.type;
+
+            if (el.type === 'connector') {
+                insp.innerHTML = `<h3 class="font-bold text-sm mb-2 uppercase text-textSec">Связь</h3>
+                    <div class="text-xs text-textSec mb-2">Тип авто-определяется по расстоянию.</div>
+                    <div class="space-y-2">
+                        <button onclick="event.stopPropagation(); Canvas.deleteSelected()" class="w-full bg-red-500/10 text-red-600 p-1 rounded text-xs hover:bg-red-500/20 transition" title="Удалить">Удалить</button>
+                    </div>`;
+                return;
+            }
+
+            insp.innerHTML = `<h3 class="font-bold text-sm mb-2 uppercase text-textSec">${displayType}</h3>
+                    <div class="flex flex-wrap gap-2 mb-4">
+                        ${colors.map(c => `
+                            <button onclick="event.stopPropagation(); Canvas.updateEl('${el.id}', {${prop}:'${c}'})" 
+                                class="w-6 h-6 rounded-full border border-gray-300 transform hover:scale-110 transition" 
+                                style="background:${c}" title="Цвет">
+                            </button>`).join('')}
+                    </div>
+                    <div class="space-y-2">
+                        <button onclick="event.stopPropagation(); Canvas.bringToFront()" class="w-full bg-black/5 p-1 rounded text-xs hover:bg-black/10 transition" title="Переместить выше">На передний план</button>
+                        <button onclick="event.stopPropagation(); Canvas.sendToBack()" class="w-full bg-black/5 p-1 rounded text-xs hover:bg-black/10 transition" title="Переместить ниже">На задний план</button>
+                        <button onclick="event.stopPropagation(); Canvas.deleteSelected()" class="w-full bg-red-500/10 text-red-600 p-1 rounded text-xs hover:bg-red-500/20 transition" title="Удалить объект">Удалить</button>
+                    </div>`;
+        },
+        updateEl(id, props) { const el = this.state.elements.find(e => e.id === id); if (el) { Object.assign(el, props); this.saveStateToHistory(); this.renderCanvas(); } },
+        bringToFront() {
+            const sels = this.state.elements.filter(e => this.state.selection.includes(e.id));
+            const others = this.state.elements.filter(e => !this.state.selection.includes(e.id));
+            this.state.elements = [...others, ...sels];
+            this.renderCanvas(); this.showToast('На передний план');
+        },
+        sendToBack() {
+            const sels = this.state.elements.filter(e => this.state.selection.includes(e.id));
+            const others = this.state.elements.filter(e => !this.state.selection.includes(e.id));
+            this.state.elements = [...sels, ...others];
+            this.renderCanvas(); this.showToast('На задний план');
+        },
+        screenToWorld(sx, sy) { return { x: (sx - this.state.camera.x) / this.state.camera.zoom, y: (sy - this.state.camera.y) / this.state.camera.zoom }; },
+        getCenter(id) { const el = this.state.elements.find(x => x.id === id); return el ? { x: el.x + el.w / 2, y: el.y + el.h / 2 } : null; },
+        focusElement(el) { this.state.camera.x = -el.x * this.state.camera.zoom + window.innerWidth / 2 - (el.w * this.state.camera.zoom) / 2; this.state.camera.y = -el.y * this.state.camera.zoom + window.innerHeight / 2 - (el.h * this.state.camera.zoom) / 2; this.renderCanvas(); },
+
+        handleInputKey(e, el) {
+            if (el.type === 'mindmap') {
+                if (e.key === 'Tab') { e.preventDefault(); this.createMindMapNode(el, 'child'); }
+                else if (e.key === 'Enter') { e.preventDefault(); this.createMindMapNode(el, 'sibling'); }
+            }
+        },
+        createMindMapNode(parent, relation) {
+            const id = generateId(); let x, y;
+            if (relation === 'child') { x = parent.x + 200; y = parent.y; } else { x = parent.x; y = parent.y + 80; }
+            const node = { id, type: 'mindmap', x, y, w: 120, h: 40, text: 'Node', parentId: relation === 'child' ? parent.id : parent.parentId };
+            this.state.elements.push(node); this.saveStateToHistory(); this.renderCanvas();
+        },
+        createElement(x, y) {
+            const t = this.state.tool; const id = generateId();
+            let el = { id, x, y, rotation: 0, author: getUserId() };
+            if (t === 'sticky') el = { ...el, type: 'sticky', w: 150, h: 150, bg: '#fef3c7', text: '', private: this.state.privateMode };
+            else if (t === 'text') el = { ...el, type: 'text', w: 200, h: 40, fs: 16, text: 'Text', color: '#1f2937' };
+            else if (t === 'shape-rect') el = { ...el, type: 'shape-rect', w: 120, h: 60, bg: '#e5e7eb', text: '' };
+            else if (t === 'frame') el = { ...el, type: 'frame', w: 400, h: 300, title: 'Frame' };
+            else if (t === 'mindmap') el = { ...el, type: 'mindmap', w: 120, h: 40, text: 'Root' };
+            else if (t === 'kanban') el = { ...el, type: 'kanban', w: 400, h: 300, columns: ['To Do', 'Doing', 'Done'] };
+            else if (t === 'table') el = { ...el, type: 'table', w: 300, h: 200 };
+            else return;
+            el.x -= el.w / 2; el.y -= el.h / 2;
+            if (this.state.snapToGrid) { el.x = Math.round(el.x / 24) * 24; el.y = Math.round(el.y / 24) * 24; }
+            this.state.elements.push(el); this.state.selection = [id]; this.setTool('select'); this.saveStateToHistory(); this.renderCanvas();
+        }
+        };
+
+        // --- Router (Global) ---
+        window.Router = {
+            init() { window.onhashchange = () => this.go(); window.onload = () => this.go(); },
+            navigate(h) { window.location.hash = h; },
+            go() {
+                const hash = window.location.hash || '#/'; const app = document.getElementById('app');
+                if (!hash.includes('board')) document.body.style.overflow = 'auto';
+                if (hash === '#/') this.renderHome(app);
+                else if (hash.startsWith('#/folder/')) this.renderFolder(app, hash.split('/')[2]);
+                else if (hash.startsWith('#/board/')) { app.innerHTML = ''; Canvas.init(hash.split('/')[2], app); }
+            },
+            renderHome(app) {
+                const folders = Store.data.folders;
+                app.innerHTML = `
+                    <div class="p-8 max-w-6xl mx-auto fade-in">
+                        <header class="flex justify-between mb-8 items-center"><h1 class="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-500 to-purple-600">Miro Clone</h1><button onclick="ThemeManager.toggle()" class="p-2 rounded hover:bg-black/5"><i class="fa-solid fa-circle-half-stroke"></i></button></header>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div onclick="Store.addFolder(prompt('Название папки?'))" class="border-2 border-dashed border-gray-300 rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer hover:border-blue-400 hover:text-blue-500 text-gray-400 transition h-48"><i class="fa-solid fa-plus text-3xl mb-2"></i> Новый проект</div>
+                            ${folders.map(f => `<div onclick="Router.navigate('#/folder/${f.id}')" class="glass-panel p-6 rounded-xl cursor-pointer hover:-translate-y-1 transition h-48 flex flex-col justify-between group relative"><div class="flex justify-between"><i class="fa-solid fa-folder text-yellow-400 text-3xl"></i><button onclick="event.stopPropagation(); Store.deleteFolder('${f.id}'); Router.go()" class="opacity-0 group-hover:opacity-100 hover:text-red-500"><i class="fa-solid fa-trash"></i></button></div><h2 class="text-xl font-bold">${f.name}</h2></div>`).join('')}
+                        </div>
+                    </div>`;
+            },
+            renderFolder(app, fid) {
+                const folder = Store.getFolder(fid); if (!folder) return this.navigate('#/');
+                const boards = Store.getBoardsInFolder(fid);
+                app.innerHTML = `
+                    <div class="p-8 max-w-6xl mx-auto fade-in">
+                        <header class="flex items-center gap-4 mb-8"><button onclick="Router.navigate('#/')" class="text-gray-500 hover:text-black"><i class="fa-solid fa-arrow-left"></i> Назад</button><h1 class="text-2xl font-bold">${folder.name}</h1></header>
+                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                            <div onclick="Store.addBoard('${fid}', prompt('Название доски?')); Router.go()" class="border-2 border-dashed border-gray-300 rounded-xl p-8 flex flex-col items-center justify-center cursor-pointer hover:border-blue-400 hover:text-blue-500 text-gray-400 transition h-48"><i class="fa-solid fa-plus text-3xl mb-2"></i> Новая доска</div>
+                            ${boards.map(b => `<div onclick="Router.navigate('#/board/${b.id}')" class="glass-panel p-6 rounded-xl cursor-pointer hover:-translate-y-1 transition h-48 flex flex-col justify-between group relative"><div class="flex justify-between"><div class="w-10 h-10 rounded bg-gradient-to-br from-blue-400 to-purple-500"></div><button onclick="event.stopPropagation(); Store.deleteBoard('${b.id}'); Router.go()" class="opacity-0 group-hover:opacity-100 hover:text-red-500"><i class="fa-solid fa-trash"></i></button></div><div><h2 class="font-bold text-lg">${b.name}</h2><p class="text-xs text-gray-500">Обновлено: ${new Date(b.createdAt).toLocaleDateString()}</p></div></div>`).join('')}
+                        </div>
+                    </div>`;
+            }
+        };
+
+        // Init App
+        Store.init();
+        Router.init();
+    </script>
+</body>
+
+</html>
